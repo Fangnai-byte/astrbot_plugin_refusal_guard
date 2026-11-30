@@ -22,23 +22,8 @@
   "purge_conversation": {
     "type": "bool",
     "default": true,
-    "description": "从会话记录里删掉触发它的那条消息"
-  },
-  "purge_platform_history": {
-    "type": "bool",
-    "default": true,
-    "description": "同时删掉消息历史表里的那一行"
-  },
-  "purge_diary": {
-    "type": "bool",
-    "default": true,
-    "description": "同时处理记忆类插件的短期缓冲（自动发现，没装就跳过）",
-    "hint": "扫 plugin_data/*/smart_memory/ 下的库，只动有 short_term 表的"
-  },
-  "window_minutes": {
-    "type": "int",
-    "default": 10,
-    "description": "只清理这个时间窗内的消息（分钟）"
+    "description": "从会话历史里处理触发拒答的那条消息",
+    "hint": "只通过 ConversationManager 读写，不碰数据库文件"
   },
   "blocked_enabled": {
     "type": "bool",
@@ -47,9 +32,9 @@
   },
   "blocked_words_file": {
     "type": "string",
-    "default": "E:\\0d00\\AstrBot\\data\\plugin_data\\astrbot_plugin_refusal_guard\\blocked.txt",
+    "default": "",
     "description": "违禁词表路径，一行一个",
-    "hint": "英文词按边界匹配；中文按包含匹配。"
+    "hint": "留空用插件数据目录下的 blocked.txt"
   },
   "blocked_reply": {
     "type": "string",
