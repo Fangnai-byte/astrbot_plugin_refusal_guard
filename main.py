@@ -7,7 +7,7 @@
 
 这个插件做两件事：
 1. 把那条报错文案换成人话，别让群里看到"agent 处理出错"
-2. 把触发它的用户消息从 AstrBot 的会话记录、以及星尘手账的短期缓冲里删掉，
+2. 把触发它的用户消息从 AstrBot 的会话记录、以及其它记忆插件的短期缓冲里删掉，
    避免它继续污染后续请求
 """
 
@@ -479,15 +479,23 @@ class RefusalGuard(Star):
 
     def _purge_diary(self, user_text: str, cutoff: float,
                      action: str = "delete", mask: str = "[已过滤]") -> None:
-        """星尘手账的短期缓冲里也有这条，顺手删掉。"""
-        base = _data_root() / "plugin_data" / "astrbot_plugin_stardust_diary" / "smart_memory"
-        if not base.exists():
+        """顺手处理其它记忆插件的短期缓冲。
+
+        不点名某个插件：扫 `plugin_data/*/smart_memory/*.db`，哪个库里有
+        `short_term` 表就动哪个，没装就自然跳过。
+        """
+        root = _data_root() / "plugin_data"
+        if not root.exists():
             return
         total = 0
-        for db in base.glob("memory_*.db"):
+        for db in root.glob("*/smart_memory/memory_*.db"):
             try:
                 with sqlite3.connect(f"file:{db.as_posix()}?mode=rw", uri=True, timeout=5) as con:
-                    # 手账写库时正文截到 500 字，长消息要按截断后的样子匹配
+                    has = con.execute(
+                        "select count(*) from sqlite_master where type='table' and name='short_term'"
+                    ).fetchone()[0]
+                    if not has:
+                        continue
                     if action == "mask":
                         cur = con.execute(
                             "update short_term set content = ? "
@@ -504,4 +512,5 @@ class RefusalGuard(Star):
             except Exception as e:  # noqa: BLE001
                 logger.debug(f"[refusal_guard] {db.name} 清理失败: {e}")
         if total:
-            logger.info(f"[refusal_guard] 已从手账短期缓冲删 {total} 行")
+            logger.info(f"[refusal_guard] 已处理记忆插件短期缓冲 {total} 行")
+
