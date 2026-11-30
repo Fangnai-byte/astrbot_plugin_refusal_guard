@@ -1,0 +1,7 @@
+name: astrbot_plugin_refusal_guard
+display_name: 拒答守卫
+desc: 模型因违禁词返回 refusal 时，把那条报错换成一句人话，并把它触发的那条用户消息从会话记录与星尘手账的短期缓冲里删掉，避免后面每轮重复触发。
+version: 0.1.0
+author: Fangnai-byte
+repo: "https://github.com/Fangnai-byte/astrbot_plugin_refusal_guard"
+astrbot_version: ">=4.28.0"
