@@ -1,0 +1,80 @@
+{
+  "enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "总开关"
+  },
+  "patterns": {
+    "type": "list",
+    "default": [
+      "unsupported stop reason refusal",
+      "agent 处理出错"
+    ],
+    "description": "命中哪些字样就算拒答",
+    "hint": "模型侧换文案时，把新的报错片段加进来即可。"
+  },
+  "replacement": {
+    "type": "string",
+    "default": "这条我接不上，换个说法吧",
+    "description": "把报错换成这句话",
+    "hint": "留空则原样发送，只做清理。"
+  },
+  "purge_conversation": {
+    "type": "bool",
+    "default": true,
+    "description": "从会话记录里删掉触发它的那条消息"
+  },
+  "purge_platform_history": {
+    "type": "bool",
+    "default": true,
+    "description": "同时删掉消息历史表里的那一行"
+  },
+  "purge_diary": {
+    "type": "bool",
+    "default": true,
+    "description": "同时删掉星尘手账短期缓冲里的那条"
+  },
+  "window_minutes": {
+    "type": "int",
+    "default": 10,
+    "description": "只清理这个时间窗内的消息（分钟）"
+  },
+  "blocked_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "本地命中违禁词就直接回一句，不送模型"
+  },
+  "blocked_words_file": {
+    "type": "string",
+    "default": "E:\\0d00\\AstrBot\\data\\plugin_data\\astrbot_plugin_refusal_guard\\blocked.txt",
+    "description": "违禁词表路径，一行一个",
+    "hint": "英文词按边界匹配；中文按包含匹配。"
+  },
+  "blocked_reply": {
+    "type": "string",
+    "default": "这个我接不上，换个话题吧",
+    "description": "命中后回什么；留空则只拦不回"
+  },
+  "mask_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "把违禁词替换成占位符，消息照常继续",
+    "hint": "开着时，词在进入记忆与上下文之前就被剥掉；关掉才退回「整条拦下不回」。"
+  },
+  "mask_char": {
+    "type": "string",
+    "default": "＊",
+    "description": "占位符，按原词长度重复"
+  },
+  "refusal_action": {
+    "type": "string",
+    "default": "mask",
+    "description": "拒答时怎么处理那条消息",
+    "hint": "mask=把正文换成占位符（保留轮次）；delete=整条删掉；off=不动。"
+  },
+  "refusal_mask": {
+    "type": "string",
+    "default": "[已过滤]",
+    "description": "mask 模式下替换成的占位符"
+  }
+}
