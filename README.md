@@ -1,5 +1,7 @@
 # 拒答守卫
 
+![logo](logo.png)
+
 群里有人发敏感词，模型那边会回 `unsupported stop reason refusal`。AstrBot 的默认反应是把它当错误抛出来，群里看到的是：
 
 ```
