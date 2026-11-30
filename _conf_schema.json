@@ -32,7 +32,8 @@
   "purge_diary": {
     "type": "bool",
     "default": true,
-    "description": "同时删掉星尘手账短期缓冲里的那条"
+    "description": "同时处理记忆类插件的短期缓冲（自动发现，没装就跳过）",
+    "hint": "扫 plugin_data/*/smart_memory/ 下的库，只动有 short_term 表的"
   },
   "window_minutes": {
     "type": "int",
