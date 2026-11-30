@@ -14,3 +14,10 @@ support_platforms:
   - telegram
   - wecom_ai_bot
   - webchat
+
+category: 工具
+tags:
+  - 违禁词
+  - 内容过滤
+  - 拒答
+  - 上下文
