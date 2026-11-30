@@ -53,7 +53,7 @@
 | `refusal_mask` | [已过滤] | mask 模式的占位文本 |
 | `purge_conversation` | true | 处理会话记录 |
 | `purge_platform_history` | true | 处理消息历史表 |
-| `purge_diary` | true | 处理星尘手账短期缓冲 |
+| `purge_diary` | true | 处理记忆类插件的短期缓冲（自动发现，没装就跳过） |
 | `window_minutes` | 10 | 只动这个时间窗内的消息 |
 
 词表按 mtime 缓存，改完不用重启，英文词按词边界匹配，`cat` 不会误伤 `concatenate`，中文按包含匹配
@@ -64,7 +64,7 @@
 
 **引用消息的原文不在 `text` 里** `Reply.text` 是废弃字段，恒为空串，真正的引用原文在 `Reply.message_str` 和 `Reply.chain`，AstrBot 会把它拼进 prompt，所以命中判定和剥离都得递归进去
 
-**手账会截断** 写库时正文截到 500 字，匹配时要拿 `user_text[:500]` 一起比，否则长消息永远对不上
+**记忆库会截断** 多数记忆插件写库时把正文截到 500 字，匹配时要拿 `user_text[:500]` 一起比，否则长消息永远对不上
 
 **时间是 UTC** 库里 `created_at` 是 `datetime('now')` 的 UTC 格式，和本地时间直接比会差 8 小时，窗口判错
 
@@ -72,7 +72,7 @@
 
 这一轮该失败还是会失败，插件管不了模型的判断，只保证内容不留在上下文里
 
-星尘手账的长期记忆（`long_term`）不做处理，那层要另外清
+记忆类插件的长期记忆不做处理（那张表各插件结构不同），要清得单独写
 
 词表只覆盖已知词，新词加到 `blocked.txt` 就行
 
