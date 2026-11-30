@@ -13,10 +13,7 @@
 
 from __future__ import annotations
 
-import json
 import re
-import sqlite3
-import time
 from pathlib import Path
 
 from astrbot.api import logger
@@ -290,8 +287,6 @@ class RefusalGuard(Star):
                 return
 
             user_text = _event_text(event)
-            window = _as_int(_cfg(self.config, "window_minutes", 10), 10, 1, 1440)
-            cutoff = time.time() - window * 60
 
             logger.info(
                 "[refusal_guard] 命中拒答（%s），清理触发它的消息：%r", marker, user_text[:40]
@@ -302,11 +297,7 @@ class RefusalGuard(Star):
             mask = str(_cfg(self.config, "refusal_mask", "[已过滤]") or "[已过滤]")
             if user_text and action != "off":
                 if _as_bool(_cfg(self.config, "purge_conversation", True), True):
-                    self._purge_conversation(event, user_text, cutoff, action, mask)
-                if _as_bool(_cfg(self.config, "purge_platform_history", True), True):
-                    self._purge_platform_history(event, user_text, cutoff, action, mask)
-                if _as_bool(_cfg(self.config, "purge_diary", True), True):
-                    self._purge_diary(user_text, cutoff, action, mask)
+                    await self._mask_in_history(event, user_text, action, mask)
 
             await self._replace_text(result, chain, user_text)
         except Exception as e:  # noqa: BLE001
@@ -330,74 +321,75 @@ class RefusalGuard(Star):
             except Exception:
                 pass
 
-    # ---------------- 清理
+    # ---------------- 清理（只走官方接口）
 
-    def _purge_conversation(self, event, user_text: str, cutoff: float,
-                            action: str = "delete", mask: str = "[已过滤]") -> None:
-        """从 conversations.content 里删掉触发拒答的那条 user 消息。"""
-        db = _data_root() / "data_v4.db"
-        if not db.exists():
+    async def _mask_in_history(self, event, user_text: str, action: str, mask: str) -> None:
+        """把触发拒答的那条用户消息从会话历史里掩掉或删掉。
+
+        只通过 ConversationManager 读写历史（get_conversation + update_conversation），
+        不碰底层数据库文件，也不动别的插件的库。
+        """
+        manager = getattr(self.context, "conversation_manager", None)
+        if manager is None:
+            logger.debug("[refusal_guard] 拿不到 conversation_manager，跳过历史处理")
             return
         umo = str(getattr(event, "unified_msg_origin", "") or "")
+        if not umo:
+            return
         try:
-            with sqlite3.connect(f"file:{db.as_posix()}?mode=rw", uri=True, timeout=5) as con:
-                con.row_factory = sqlite3.Row
-                row = con.execute(
-                    "select inner_conversation_id, content from conversations "
-                    "where user_id = ? order by updated_at desc limit 1",
-                    (umo,),
-                ).fetchone()
-                if not row:
-                    return
-                items = json.loads(row["content"] or "[]")
-                kept, touched = [], 0
-                for item in items:
-                    if touched == 0 and item.get("role") == "user" and self._contains(item, user_text):
-                        touched = 1
-                        if action == "mask":
-                            kept.append(self._masked_item(item, mask))
-                            continue
-                        continue          # delete 模式：整条丢掉
-                    kept.append(item)
-                if not touched:
-                    return
-                con.execute(
-                    "update conversations set content = ?, updated_at = datetime('now') "
-                    "where inner_conversation_id = ?",
-                    (json.dumps(kept, ensure_ascii=False), row["inner_conversation_id"]),
-                )
-                con.commit()
-            logger.info("[refusal_guard] 已从 conversations 摘掉 1 条")
+            cid = await manager.get_curr_conversation_id(umo)
+            if not cid:
+                return
+            conv = await manager.get_conversation(umo, cid)
+            history = list(getattr(conv, "history", None) or [])
+            if not history:
+                return
+
+            changed = False
+            for i in range(len(history) - 1, -1, -1):
+                item = history[i]
+                if not isinstance(item, dict) or item.get("role") != "user":
+                    continue
+                if not self._contains(item, user_text):
+                    continue
+                if action == "delete":
+                    history.pop(i)
+                else:
+                    history[i] = self._masked_item(item, mask)
+                changed = True
+                break
+
+            if not changed:
+                return
+            await manager.update_conversation(umo, cid, history=history)
+            logger.info(
+                "[refusal_guard] 已%s会话历史里的 1 条消息",
+                "删除" if action == "delete" else "掩码",
+            )
         except Exception as e:  # noqa: BLE001
-            logger.debug(f"[refusal_guard] conversations 清理失败: {e}")
+            logger.debug(f"[refusal_guard] 会话历史处理失败: {e}")
 
     @staticmethod
     def _masked_item(item: dict, mask: str) -> dict:
-        """把一条消息的正文换成占位符，结构保持不变（保留轮次）。"""
+        """把一条消息的正文换成占位符，结构保持不变。"""
         out = dict(item)
         content = item.get("content")
         if isinstance(content, str):
             out["content"] = mask
         elif isinstance(content, list):
-            # 一条消息可能被拆成多个 text part，全都换，别只换第一段
-            new_parts = [
+            out["content"] = [
                 {**part, "text": mask}
                 if isinstance(part, dict) and part.get("text")
                 else part
                 for part in content
-            ]
-            out["content"] = new_parts or [{"type": "text", "text": mask}]
+            ] or [{"type": "text", "text": mask}]
         else:
             out["content"] = mask
         return out
 
     @staticmethod
     def _contains(item: dict, needle: str) -> bool:
-        """这条消息里有没有 needle。
-
-        content 有两种形状：块数组（`[{"type":"text","text":…}]`）和纯字符串。
-        真实库里两种都有，只处理前者会静默漏删。
-        """
+        """这条消息里有没有 needle。content 可能是块数组，也可能是纯字符串。"""
         content = item.get("content")
         if isinstance(content, str):
             return needle in content
@@ -407,110 +399,3 @@ class RefusalGuard(Star):
                     return True
             return False
         return False
-
-    def _purge_platform_history(self, event, user_text: str, cutoff: float,
-                                action: str = "delete", mask: str = "[已过滤]") -> None:
-        """删消息历史表里的那一行。
-
-        注意 created_at 存的是 UTC（`datetime('now')` 的格式），不能拿本地时间直接比，
-        所以取回来在 Python 里解析再比。
-        """
-        db = _data_root() / "data_v4.db"
-        if not db.exists():
-            return
-        umo = str(getattr(event, "unified_msg_origin", "") or "")
-        sender = str(event.get_sender_id() or "")
-        removed = 0
-        try:
-            with sqlite3.connect(f"file:{db.as_posix()}?mode=rw", uri=True, timeout=5) as con:
-                rows = con.execute(
-                    "select id, created_at, content from platform_message_history "
-                    "where user_id = ? and sender_id = ?",
-                    (umo, sender),
-                ).fetchall()
-                for rid, created, content in rows:
-                    if self._ts_of(created) < cutoff:
-                        continue
-                    # content 是按 ensure_ascii=True 落库的，中文全是 \uXXXX，
-                    # 直接拿原文比永远不命中。先解成 dict 再按可读形式重新序列化。
-                    try:
-                        hay = json.dumps(json.loads(content), ensure_ascii=False)
-                    except Exception:
-                        hay = str(content)
-                    if user_text[:40] not in hay:
-                        continue
-                    if action == "mask":
-                        # 保留原 content 里的其它键（agent_stats 之类），只把正文换掉
-                        try:
-                            payload = json.loads(content)
-                            if not isinstance(payload, dict):
-                                payload = {"type": "user", "message": mask}
-                        except Exception:
-                            payload = {"type": "user", "message": mask}
-                        for key in ("message", "text", "content"):
-                            if key in payload:
-                                payload[key] = mask
-                        if "message" not in payload and "text" not in payload:
-                            payload["message"] = mask
-                        con.execute(
-                            "update platform_message_history set content = ? where id = ?",
-                            (json.dumps(payload, ensure_ascii=False), rid),
-                        )
-                    else:
-                        con.execute("delete from platform_message_history where id = ?", (rid,))
-                    removed += 1
-                con.commit()
-            if removed:
-                logger.info(f"[refusal_guard] 已从 platform_message_history 删 {removed} 行")
-        except Exception as e:  # noqa: BLE001
-            logger.debug(f"[refusal_guard] platform_message_history 清理失败: {e}")
-
-    @staticmethod
-    def _ts_of(text: str) -> float:
-        """把库里的 `YYYY-MM-DD HH:MM:SS(.ffffff)` 当 UTC 转成时间戳。"""
-        import datetime as _dt
-
-        try:
-            s = str(text)[:26]
-            fmt = "%Y-%m-%d %H:%M:%S.%f" if "." in s else "%Y-%m-%d %H:%M:%S"
-            return _dt.datetime.strptime(s, fmt).replace(tzinfo=_dt.timezone.utc).timestamp()
-        except Exception:
-            return 0.0
-
-    def _purge_diary(self, user_text: str, cutoff: float,
-                     action: str = "delete", mask: str = "[已过滤]") -> None:
-        """顺手处理其它记忆插件的短期缓冲。
-
-        不点名某个插件：扫 `plugin_data/*/smart_memory/*.db`，哪个库里有
-        `short_term` 表就动哪个，没装就自然跳过。
-        """
-        root = _data_root() / "plugin_data"
-        if not root.exists():
-            return
-        total = 0
-        for db in root.glob("*/smart_memory/memory_*.db"):
-            try:
-                with sqlite3.connect(f"file:{db.as_posix()}?mode=rw", uri=True, timeout=5) as con:
-                    has = con.execute(
-                        "select count(*) from sqlite_master where type='table' and name='short_term'"
-                    ).fetchone()[0]
-                    if not has:
-                        continue
-                    if action == "mask":
-                        cur = con.execute(
-                            "update short_term set content = ? "
-                            "where content in (?, ?) and created_at >= ?",
-                            (mask, user_text, user_text[:500], cutoff),
-                        )
-                    else:
-                        cur = con.execute(
-                            "delete from short_term where content in (?, ?) and created_at >= ?",
-                            (user_text, user_text[:500], cutoff),
-                        )
-                    con.commit()
-                    total += cur.rowcount or 0
-            except Exception as e:  # noqa: BLE001
-                logger.debug(f"[refusal_guard] {db.name} 清理失败: {e}")
-        if total:
-            logger.info(f"[refusal_guard] 已处理记忆插件短期缓冲 {total} 行")
-
