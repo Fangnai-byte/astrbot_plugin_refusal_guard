@@ -51,22 +51,15 @@
 | `replacement` | 这条我接不上，换个说法吧 | 报错文案换成什么 |
 | `refusal_action` | mask | 见上表 |
 | `refusal_mask` | [已过滤] | mask 模式的占位文本 |
-| `purge_conversation` | true | 处理会话记录 |
-| `purge_platform_history` | true | 处理消息历史表 |
-| `purge_diary` | true | 处理记忆类插件的短期缓冲（自动发现，没装就跳过） |
-| `window_minutes` | 10 | 只动这个时间窗内的消息 |
+| `purge_conversation` | true | 从会话历史里掩掉触发的那条 |
 
 词表按 mtime 缓存，改完不用重启，英文词按词边界匹配，`cat` 不会误伤 `concatenate`，中文按包含匹配
 
 ## 几个实现上的坑
 
-**历史表里中文是转义的** `platform_message_history.content` 用 `ensure_ascii=True` 落库，中文全是 `\uXXXX`，拿原文去比永远不命中，得先 `json.loads` 再 `dumps(ensure_ascii=False)`，这条最初写错，中文消息一条都删不掉，还不报错
-
 **引用消息的原文不在 `text` 里** `Reply.text` 是废弃字段，恒为空串，真正的引用原文在 `Reply.message_str` 和 `Reply.chain`，AstrBot 会把它拼进 prompt，所以命中判定和剥离都得递归进去
 
 **记忆库会截断** 多数记忆插件写库时把正文截到 500 字，匹配时要拿 `user_text[:500]` 一起比，否则长消息永远对不上
-
-**时间是 UTC** 库里 `created_at` 是 `datetime('now')` 的 UTC 格式，和本地时间直接比会差 8 小时，窗口判错
 
 ## 边界
 
